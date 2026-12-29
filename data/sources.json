@@ -1,0 +1,7 @@
+{
+  "hosts": [
+    {"src": "pt", "name": "PornTrex", "kind": "kvs", "referer": "https://www.porntrex.com/", "priority": 0, "enabled": true},
+    {"src": "ep", "name": "Eporner", "kind": "ep", "referer": "https://www.eporner.com/", "priority": 1, "enabled": true},
+    {"src": "fpo", "name": "FPO.XXX", "kind": "kvs", "referer": "https://www.fpo.xxx/", "priority": 2, "enabled": true}
+  ]
+}

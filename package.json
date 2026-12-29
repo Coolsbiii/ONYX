@@ -1,0 +1,14 @@
+{
+  "name": "onyx",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ONYX — pure ebony, full length, always",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "smoke": "bash scripts/smoke.sh"
+  }
+}

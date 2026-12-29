@@ -1,0 +1,24 @@
+name: smoke
+
+# Every push to main must keep the catalogue valid and the server contract green.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Data assertions
+        run: python3 tools/check_data.py
+      - name: Boot server + curl matrix
+        run: bash scripts/smoke.sh

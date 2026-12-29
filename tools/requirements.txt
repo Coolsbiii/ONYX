@@ -1,0 +1,1 @@
+# Pure-stdlib scraper: no third-party packages needed.

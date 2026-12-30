@@ -323,11 +323,11 @@ function baseHeaders(referer) {
   };
 }
 
-async function fetchText(url, referer) {
+async function fetchText(url, referer, timeoutMs = C.FETCH_TIMEOUT_MS) {
   const r = await fetch(url, {
     headers: baseHeaders(referer),
     redirect: 'follow',
-    signal: AbortSignal.timeout(C.FETCH_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!r.ok) throw new Error(`upstream ${r.status} for ${url}`);
   const reader = r.body.getReader();
@@ -394,7 +394,7 @@ function cacheResolve(key, url) {
   resolveCache.set(key, { url, at: Date.now() });
 }
 
-async function resolveSource(scene, source) {
+async function resolveSource(scene, source, timeoutMs = C.FETCH_TIMEOUT_MS) {
   const key = `${scene.slug}:${source.src}`;
   const cached = resolveCache.get(key);
   if (cached && Date.now() - cached.at < C.RESOLVE_TTL_MS) return cached.url;
@@ -403,11 +403,11 @@ async function resolveSource(scene, source) {
   let url = null;
   try {
     if (cfg.kind === 'ep') {
-      if (source.page) url = extractEpornerDload(await fetchText(source.page, cfg.referer));
-      if (!url && source.embed) url = extractEpornerDload(await fetchText(source.embed, cfg.referer));
+      if (source.page) url = extractEpornerDload(await fetchText(source.page, cfg.referer, timeoutMs));
+      if (!url && source.embed) url = extractEpornerDload(await fetchText(source.embed, cfg.referer, timeoutMs));
     } else if (cfg.kind === 'kvs') {
-      if (source.page) url = extractKvsVideo(await fetchText(source.page, cfg.referer));
-      if (!url && source.embed) url = extractKvsVideo(await fetchText(source.embed, cfg.referer));
+      if (source.page) url = extractKvsVideo(await fetchText(source.page, cfg.referer, timeoutMs));
+      if (!url && source.embed) url = extractKvsVideo(await fetchText(source.embed, cfg.referer, timeoutMs));
     }
   } catch (err) {
     console.error(`[resolve] ${scene.slug} (${source.src}): ${err.message}`);
@@ -417,7 +417,7 @@ async function resolveSource(scene, source) {
 }
 
 // Follow the tube's redirect chain by hand so the Referer survives to the CDN.
-async function followSigned(url, referer, range) {
+async function followSigned(url, referer, range, timeoutMs = C.FETCH_TIMEOUT_MS) {
   const headers = { 'User-Agent': C.UA, Accept: '*/*' };
   if (referer) headers.Referer = referer;
   if (range) headers.Range = range;
@@ -425,9 +425,9 @@ async function followSigned(url, referer, range) {
   for (let hop = 0; hop < C.MAX_REDIRECTS; hop++) {
     let r;
     try {
-      r = await fetch(current, { headers, redirect: 'manual', signal: AbortSignal.timeout(C.FETCH_TIMEOUT_MS) });
+      r = await fetch(current, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
     } catch {
-      return fetch(current, { headers, redirect: 'follow', signal: AbortSignal.timeout(C.FETCH_TIMEOUT_MS) });
+      return fetch(current, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
     }
     if (r.status >= 300 && r.status < 400) {
       const loc = r.headers.get('location');
@@ -438,19 +438,19 @@ async function followSigned(url, referer, range) {
     }
     return r;
   }
-  return fetch(current, { headers, redirect: 'follow', signal: AbortSignal.timeout(C.FETCH_TIMEOUT_MS) });
+  return fetch(current, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
 }
 
 /* ------------------------------ stream proxy ------------------------------ */
 
 // Some CDNs hand a request an HTML page when a Referer is present; one retry
 // without it recovers the video (bounded: two attempts, never a loop).
-async function fetchMedia(url, referer, range) {
-  let r = await followSigned(url, referer, range);
+async function fetchMedia(url, referer, range, timeoutMs = C.FETCH_TIMEOUT_MS) {
+  let r = await followSigned(url, referer, range, timeoutMs);
   const kind = (r.headers.get('content-type') || '').split(',')[0].trim().toLowerCase();
   if (r.ok && referer && !kind.startsWith('video/')) {
     if (r.body) r.body.cancel().catch(() => {});
-    r = await followSigned(url, null, range);
+    r = await followSigned(url, null, range, timeoutMs);
   }
   return r;
 }
@@ -498,14 +498,17 @@ async function openUpstream(scene, range) {
 }
 
 async function probeScene(res, scene) {
+  const deadline = Date.now() + C.PROBE_BUDGET_MS;
   let last = null;
   for (const source of scene.sources) {
+    if (Date.now() > deadline) break;
     const cfg = C.SOURCES[source.src];
     if (!cfg) continue;
-    const url = await resolveSource(scene, source);
+    const url = await resolveSource(scene, source, C.PROBE_TIMEOUT_MS);
     if (!url) continue;
+    if (Date.now() > deadline) break;
     try {
-      const r = await fetchMedia(url, cfg.referer, 'bytes=0-1');
+      const r = await fetchMedia(url, cfg.referer, 'bytes=0-1', C.PROBE_TIMEOUT_MS);
       const type = (r.headers.get('content-type') || '').split(',')[0].trim();
       const cr = r.headers.get('content-range') || '';
       const m = cr.match(/\/(\d+)$/);

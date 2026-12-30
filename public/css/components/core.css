@@ -71,6 +71,7 @@
   cursor: pointer;
   background: transparent;
 }
+.icon-btn .badge[hidden] { display: none; }
 .kbd-hint:hover { border-color: var(--line-strong); color: var(--gold-hi); }
 @media (max-width: 640px) { .kbd-hint { display: none; } }
 

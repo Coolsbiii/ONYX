@@ -12,6 +12,10 @@ module.exports = {
   MAX_PER: 60,
 
   FETCH_TIMEOUT_MS: 8000,
+  // /api/stream?probe=1 must answer inside the preview edge's request timeout:
+  // short per-step timeouts plus a hard budget on the whole probe.
+  PROBE_TIMEOUT_MS: 4000,
+  PROBE_BUDGET_MS: 14000,
   RESOLVE_TTL_MS: 10 * 60 * 1000, // host player URLs expire/sign; re-resolve after this
   MAX_UPSTREAM_BYTES: 256 * 1024, // watch pages are ~100-250 KB; cap beats a hang
   MAX_REDIRECTS: 4,

@@ -18,7 +18,7 @@ import util
 PAGE_TEMPLATES = ("{base}?page={n}", "{base}/page/{n}/")
 MAX_PAGES_CAP = 4
 SLEEP_S = 0.15
-WINDOW_CHARS = 1200
+WINDOW_CHARS = 4000
 PAIR_RE = re.compile(r"(\d{1,2}:\d{2}(?::\d{2})?)\s*/\s*(\d{1,2}:\d{2}(?::\d{2})?)")
 IMG_RE = re.compile(
     r"""(?:src|data-original|data-src|data-thumb)\s*=\s*["']"""
@@ -29,12 +29,21 @@ IMG_RE = re.compile(
 
 
 def cards(html, href_re):
-    """[(url, window)] — window is the card body up to the next anchor, capped."""
+    """[(url, window)] — one window per card: from the card's first video link to
+    the next card's first link, capped. KVS cards carry several anchors for one
+    video (thumb, title) and print the runtime in the card meta further down,
+    so the window must span the whole card, not stop at the next anchor."""
     hits = list(href_re.finditer(html))
     out = []
-    for i, hit in enumerate(hits):
-        end = hits[i + 1].start() if i + 1 < len(hits) else len(html)
-        out.append((hit.group(1), html[hit.end(): min(end, hit.end() + WINDOW_CHARS)]))
+    i = 0
+    while i < len(hits):
+        url = hits[i].group(1)
+        j = i + 1
+        while j < len(hits) and hits[j].group(1) == url:
+            j += 1
+        end = hits[j].start() if j < len(hits) else len(html)
+        out.append((url, html[hits[i].end(): min(end, hits[i].end() + WINDOW_CHARS)]))
+        i = j
     return out
 
 

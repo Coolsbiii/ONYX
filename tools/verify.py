@@ -1,30 +1,33 @@
-"""Range-probe sampled scenes' resolved MP4s and record the outcome.
+"""Probe sampled scenes through the real server code path.
 
-Sampling order: never-verified scenes first, then the oldest verification, so
-the whole catalogue gets re-checked as the cron cycles.
+Spawns `node server.js` on a loopback port and calls /api/stream/<id>?probe=1
+for a sample of scenes (never-verified first, then oldest verification). The
+server resolves each stored source and range-probes the media; only a video/*
+answer is recorded as `verified`.
 
-Two kinds of failure, deliberately kept apart:
-  - resolve failure (no host page yields a media URL): a hard miss — three
-    hard misses and the scene leaves the live index.
-  - probe failure (URL resolved but the CDN answered html/403/0 bytes — often
-    a datacenter-IP block on CI runners): the scene stays, verified stays
-    null, and the probe result is kept for the diag endpoint.
-The verify summary ("unprobed") makes both visible. Stdlib only.
+Pruning is conservative: only a scene whose sources cannot be resolved at all
+("last": null — no source answered with video) counts a miss, three misses and
+it leaves the live index. A media probe that returns html/403 (a CDN blocking
+CI runner IPs) marks the scene unprobed instead. Stdlib only.
 """
 import argparse
 import datetime
 import json
 import os
+import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import resolvers  # noqa: E402
-import util       # noqa: E402
+import util  # noqa: E402
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TOOLS_DIR)
 DATA_DIR = os.path.join(ROOT, "data")
+PORT = int(os.environ.get("VERIFY_PORT", "8098"))
 MAX_MISSES = 3
 DEFAULT_SAMPLE = 20
 
@@ -46,50 +49,50 @@ def main():
         ),
     )
     sample = candidates[: max(1, min(args.sample, len(candidates)))]
-
-    results = util.pool_map_safe(lambda scene: _check_scene(scene), sample, workers=4)
-    by_id = {}
-    for scene, result in zip(sample, results):
-        if isinstance(result, dict) and result.get("error"):
-            by_id[scene.get("id")] = None  # probe crashed: leave the scene untouched
-        else:
-            by_id[scene.get("id")] = result
+    server = _start_server()
+    try:
+        base = f"http://127.0.0.1:{PORT}"
+        pairs = util.pool_map_safe(
+            lambda scene: {"id": scene["id"], "result": _probe(base, scene["id"])},
+            sample, workers=4,
+        )
+    finally:
+        _stop_server(server)
+    results = {}
+    for pair in pairs:
+        if isinstance(pair, dict) and pair.get("id"):
+            results[pair["id"]] = pair.get("result") or {}
 
     now = _now()
-    ok = misses = unprobed = hard = 0
+    ok = unprobed = hard = 0
     pruned, keep = [], []
     for scene in scenes:
-        if scene.get("id") not in by_id:
-            keep.append(scene)
-            continue
-        result = by_id[scene.get("id")]
+        result = results.get(scene.get("id"))
         if result is None:
             keep.append(scene)
             continue
         if result.get("ok"):
             scene["verified"] = {
                 "at": now,
-                "status": result.get("status", 0),
-                "mime": result.get("mime", ""),
-                "bytes": result.get("bytes", 0),
+                "status": int(result.get("status") or 0),
+                "mime": str(result.get("mime") or ""),
+                "bytes": int(result.get("bytes") or 0),
             }
             scene["misses"] = 0
             scene.pop("probe", None)
             ok += 1
             keep.append(scene)
-        elif result.get("resolved"):
-            # Media URL exists but did not answer as video (CDN block / hiccup).
+        elif result.get("last"):
             unprobed += 1
             scene["probe"] = {
                 "at": now,
-                "status": result.get("status", 0),
-                "mime": result.get("mime", ""),
+                "status": int((result.get("last") or {}).get("status") or 0),
+                "mime": str((result.get("last") or {}).get("mime") or ""),
             }
             keep.append(scene)
         else:
             hard += 1
             scene["misses"] = int(scene.get("misses") or 0) + 1
-            misses += 1
             if scene["misses"] >= MAX_MISSES:
                 pruned.append({"id": scene.get("id"), "slug": scene.get("slug"), "misses": scene["misses"]})
             else:
@@ -115,20 +118,46 @@ def main():
     print(json.dumps(summary))
 
 
-def _check_scene(scene):
-    resolved_any = False
-    last = {"status": 0, "mime": "", "bytes": 0}
-    for source in (scene.get("sources") or [])[:3]:
-        url = resolvers.resolve(source)
-        if not url:
-            continue
-        resolved_any = True
-        cfg = resolvers.SOURCES.get(source.get("src")) or {}
-        probed = resolvers.probe(url, cfg.get("referer"))
-        last = {"status": probed.get("status", 0), "mime": probed.get("mime", ""), "bytes": probed.get("bytes", 0)}
-        if probed.get("ok"):
-            return {**last, "ok": True, "resolved": True}
-    return {**last, "ok": False, "resolved": resolved_any}
+def _start_server():
+    env = dict(os.environ)
+    env["PORT"] = str(PORT)
+    log = open(os.path.join(ROOT, "verify-server.log"), "wb")
+    proc = subprocess.Popen(["node", "server.js"], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    for _ in range(60):
+        if proc.poll() is not None:
+            raise SystemExit("verify: server exited before it came up (see verify-server.log)")
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/stats", timeout=2) as res:
+                if res.status == 200:
+                    return proc
+        except Exception:  # noqa: BLE001 - not up yet
+            time.sleep(0.4)
+    raise SystemExit("verify: server did not start in time")
+
+
+def _stop_server(proc):
+    try:
+        proc.terminate()
+        proc.wait(timeout=5)
+    except Exception:  # noqa: BLE001 - best-effort teardown
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _probe(base, scene_id):
+    url = f"{base}/api/stream/{scene_id}?probe=1"
+    try:
+        with urllib.request.urlopen(url, timeout=90) as res:
+            return json.load(res)
+    except urllib.error.HTTPError as err:
+        try:
+            return json.load(err)
+        except Exception:  # noqa: BLE001
+            return {"ok": False, "last": {"status": 0, "mime": ""}}
+    except Exception:  # noqa: BLE001 - a timed-out probe leaves the scene untouched
+        return {"ok": False, "last": {"status": 0, "mime": ""}}
 
 
 def _now():

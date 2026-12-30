@@ -30,14 +30,26 @@ def resolve(source):
     for page_url in (source.get("page"), source.get("embed")):
         if not page_url:
             continue
-        try:
-            html = net.fetch(page_url, referer=referer)
-        except Exception:  # noqa: BLE001 - next page or next source
+        html = _page(page_url, referer)
+        if not html:
             continue
         url = _extract(html, cfg["kind"])
         if url:
             return url
     return None
+
+
+def _page(url, referer):
+    """One bounded, single-attempt page fetch: verify must never stall a run."""
+    headers = {"User-Agent": net.USER_AGENT, "Accept": "text/html,application/xhtml+xml"}
+    if referer:
+        headers["Referer"] = referer
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=8) as res:
+            return res.read(2_000_000).decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001 - next page or next source
+        return ""
 
 
 def _extract(html, kind):
@@ -84,7 +96,7 @@ def probe(url, referer):
     it recovers the video (bounded: two attempts, never a loop).
     """
     result = _probe_once(url, referer)
-    if not result.get("ok") and referer:
+    if not result.get("ok") and result.get("status") not in (0, 403, 404) and referer:
         retry = _probe_once(url, None)
         if retry.get("ok"):
             return retry
@@ -97,7 +109,7 @@ def _probe_once(url, referer):
         headers["Referer"] = referer
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=net.TIMEOUT_S) as res:
+        with urllib.request.urlopen(req, timeout=8) as res:
             ctype = (res.headers.get("Content-Type") or "").split(",")[0].strip()
             cr = res.headers.get("Content-Range") or ""
             cl = res.headers.get("Content-Length") or "0"

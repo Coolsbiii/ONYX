@@ -48,24 +48,39 @@ def build(entries, roster):
     clusters = []
     by_dur = {}
     dropped = {"floor": 0, "compilation": 0, "unattributed": 0, "no_title": 0}
+    by_src = {}
+    samples = {"floor": [], "unattributed": []}
+
+    def drop(reason, entry, src):
+        dropped[reason] += 1
+        bucket = by_src.setdefault(src, {})
+        bucket[reason] = bucket.get(reason, 0) + 1
+        if reason in samples and len(samples[reason]) < 6:
+            samples[reason].append({
+                "src": src,
+                "title": str(entry.get("title", ""))[:60],
+                "dur": int(entry.get("dur") or 0),
+            })
+
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
+        src = str(entry.get("src") or "?")
         title = util.clean_title(entry.get("title", ""))
         dur = int(entry.get("dur") or 0)
         if dur < FULL_LENGTH_S:
-            dropped["floor"] += 1
+            drop("floor", entry, src)
             continue
         if COMPILATION_RE.search(title):
-            dropped["compilation"] += 1
+            drop("compilation", entry, src)
             continue
         tokens = frozenset(util.title_tokens(title))
         if not tokens:
-            dropped["no_title"] += 1
+            drop("no_title", entry, src)
             continue
         who = attribute(entry, roster)
         if not who:
-            dropped["unattributed"] += 1
+            drop("unattributed", entry, src)
             continue
         placed = None
         for d in range(dur - DUR_TOLERANCE_S, dur + DUR_TOLERANCE_S + 1):
@@ -88,6 +103,8 @@ def build(entries, roster):
         scene = to_scene(cluster, roster_order)
         if scene:
             scenes.append(scene)
+    dropped["by_src"] = by_src
+    dropped["samples"] = samples
     return scenes, dropped
 
 

@@ -78,7 +78,20 @@ def _extract_ep(html):
 
 
 def probe(url, referer):
-    """Range probe the media URL. ok=True only for 2xx + a video/* content type."""
+    """Range probe the media URL. ok=True only for 2xx + a video/* content type.
+
+    Some CDNs answer an HTML page when a Referer is present; one retry without
+    it recovers the video (bounded: two attempts, never a loop).
+    """
+    result = _probe_once(url, referer)
+    if not result.get("ok") and referer:
+        retry = _probe_once(url, None)
+        if retry.get("ok"):
+            return retry
+    return result
+
+
+def _probe_once(url, referer):
     headers = {"User-Agent": net.USER_AGENT, "Accept": "*/*", "Range": "bytes=0-1"}
     if referer:
         headers["Referer"] = referer

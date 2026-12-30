@@ -51,14 +51,18 @@ assert scene["scene"]["sources"], "no sources"
 assert len(scene["related"]) == 10, f"related is {len(scene['related'])}"
 
 sample = None
-for card in listing["scenes"][:24]:
+fallback = None
+for card in listing["scenes"][:40]:
     probe_scene = get_json(f"/api/scene/{card['slug']}")["scene"]
+    srcs = [s.get("src") for s in probe_scene.get("sources", [])]
+    if fallback is None and any(s != "ep" for s in srcs):
+        fallback = probe_scene
     verified = probe_scene.get("verified") or {}
     if 200 <= int(verified.get("status") or 0) < 300:
         sample = probe_scene
         break
 if sample is None:
-    sample = scene["scene"]
+    sample = fallback or scene["scene"]
 
 probe = get_json(f"/api/stream/{sample['id']}?probe=1", timeout=90)
 assert probe.get("ok") is True, f"stream probe failed: {probe}"

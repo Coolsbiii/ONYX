@@ -3,7 +3,8 @@ import re
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
-DURATION_RE = re.compile(r"(?<!\d)(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)")
+# First group up to 3 digits: KVS tubes print 190:19 for 3h10 — the first field is minutes.
+DURATION_RE = re.compile(r"(?<![\d:])(\d{1,3}):(\d{2})(?::(\d{2}))?(?![\d:])")
 # '1h 2m', '42m 59s', '42m' — the Xm Ys form some tubes print.
 MS_RE = re.compile(r"(?:(\d{1,2})\s*h\s*)?(\d{1,3})\s*m(?:\s*(\d{1,2})\s*s)?", re.I)
 # Words that carry no identity between a host title and its copies elsewhere.

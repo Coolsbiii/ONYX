@@ -418,7 +418,8 @@ async function resolveSource(scene, source) {
 
 // Follow the tube's redirect chain by hand so the Referer survives to the CDN.
 async function followSigned(url, referer, range) {
-  const headers = { 'User-Agent': C.UA, Referer: referer, Accept: '*/*' };
+  const headers = { 'User-Agent': C.UA, Accept: '*/*' };
+  if (referer) headers.Referer = referer;
   if (range) headers.Range = range;
   let current = url;
   for (let hop = 0; hop < C.MAX_REDIRECTS; hop++) {
@@ -441,6 +442,18 @@ async function followSigned(url, referer, range) {
 }
 
 /* ------------------------------ stream proxy ------------------------------ */
+
+// Some CDNs hand a request an HTML page when a Referer is present; one retry
+// without it recovers the video (bounded: two attempts, never a loop).
+async function fetchMedia(url, referer, range) {
+  let r = await followSigned(url, referer, range);
+  const kind = (r.headers.get('content-type') || '').split(',')[0].trim().toLowerCase();
+  if (r.ok && referer && !kind.startsWith('video/')) {
+    if (r.body) r.body.cancel().catch(() => {});
+    r = await followSigned(url, null, range);
+  }
+  return r;
+}
 
 let activeStreams = 0;
 const streamWaiters = [];
@@ -471,12 +484,13 @@ async function openUpstream(scene, range) {
     if (!url) continue;
     let r;
     try {
-      r = await followSigned(url, cfg.referer, range);
+      r = await fetchMedia(url, cfg.referer, range);
     } catch (err) {
       console.error(`[stream] ${scene.slug} (${source.src}): ${err.message}`);
       continue;
     }
-    if (r.ok && r.body) return r;
+    const kind = (r.headers.get('content-type') || '').split(',')[0].trim().toLowerCase();
+    if (r.ok && r.body && (kind.startsWith('video/') || kind === '' || kind === 'application/octet-stream')) return r;
     if (r.body) r.body.cancel().catch(() => {});
     resolveCache.delete(`${scene.slug}:${source.src}`);
   }
@@ -484,25 +498,29 @@ async function openUpstream(scene, range) {
 }
 
 async function probeScene(res, scene) {
+  let last = null;
   for (const source of scene.sources) {
     const cfg = C.SOURCES[source.src];
     if (!cfg) continue;
     const url = await resolveSource(scene, source);
     if (!url) continue;
     try {
-      const r = await followSigned(url, cfg.referer, 'bytes=0-1');
+      const r = await fetchMedia(url, cfg.referer, 'bytes=0-1');
       const type = (r.headers.get('content-type') || '').split(',')[0].trim();
       const cr = r.headers.get('content-range') || '';
       const m = cr.match(/\/(\d+)$/);
       const bytes = m ? Number(m[1]) : Number(r.headers.get('content-length') || 0);
       const status = r.status;
       if (r.body) r.body.cancel().catch(() => {});
-      if (r.ok) return json(res, 200, { ok: true, slug: scene.slug, src: source.src, status, mime: type, bytes });
+      last = { status, mime: type, bytes, src: source.src };
+      if (r.ok && type.toLowerCase().startsWith('video/')) {
+        return json(res, 200, { ok: true, slug: scene.slug, src: source.src, status, mime: type, bytes });
+      }
     } catch (err) {
       console.error(`[probe] ${scene.slug} (${source.src}): ${err.message}`);
     }
   }
-  return json(res, 502, { ok: false, slug: scene.slug, error: 'no source answered' });
+  return json(res, 502, { ok: false, slug: scene.slug, error: 'no source answered with video', last });
 }
 
 async function handleStream(req, res, scene, urlObj) {

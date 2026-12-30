@@ -146,8 +146,9 @@
 .input::placeholder { color: var(--muted); }
 select.input { appearance: none; padding-right: 34px; cursor: pointer; }
 
-.search-form { display: flex; gap: 8px; flex: 1 1 260px; }
+.search-form { display: flex; gap: 8px; flex: 1 1 260px; align-items: stretch; }
 .search-form .input { flex: 1; }
+.filters .search-form { flex: 0 0 auto; } /* .filters is a column: keep the form its natural height */
 
 /* ---- filter bar ---- */
 .filters { display: flex; flex-direction: column; gap: var(--s-3); margin-bottom: var(--s-6); }

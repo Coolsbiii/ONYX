@@ -19,7 +19,9 @@ COMPILATION_RE = re.compile(
     r"\b(compilations?|best[ -]of|vol\.?\s*\d+|mega[ -]?mix|mix|collections?|episodes?|part\s*\d+|#\d+)\b",
     re.I,
 )
-HOST_RANK = {"pt": 0, "ep": 1, "fpo": 2}
+# KVS hosts first: their flashvars mp4s answer 206 from Cloud Run; eporner's
+# dload redirect can bounce to /login for some videos, so it is the fallback.
+HOST_RANK = {"pt": 0, "fpo": 1, "ep": 2}
 MAX_TAGS = 10
 TAG_RULES = (
     ("anal", r"\banal\b"),

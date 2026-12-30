@@ -37,26 +37,38 @@ def pt_probe():
             hit = hits[0]
             out["url1"] = hit.group(1)[:90]
             out["window"] = _clip(html[hit.end(): hit.end() + 600])
+            gaps = []
+            for i in range(min(5, len(hits))):
+                nxt = hits[i + 1].start() if i + 1 < len(hits) else len(html)
+                gaps.append(f"{hits[i].group(1).split('/')[-1][:18]}:{nxt - hits[i].end()}")
+            out["gaps"] = gaps
+        m = re.search(r">\s*\d{1,3}:\d{2}(?::\d{2})?\s*<", html) or re.search(r"\d{1,3}:\d{2}", html)
+        if m:
+            out["durAt"] = m.start()
+            out["durAround"] = _clip(html[max(0, m.start() - 300): m.start() + 160])
         else:
-            idx = html.find("/video/")
-            out["idx"] = idx
-            out["around"] = _clip(html[max(0, idx - 150): idx + 350]) if idx >= 0 else _clip(html[:300])
+            out["durAround"] = "no duration-ish token found"
     except Exception as exc:  # noqa: BLE001 - a dead host is a report, not a crash
         out["error"] = repr(exc)[:200]
     return out
 
 
 def ep_probe():
-    url = "https://www.eporner.com/video-pA0EYzxG4oq/teanna-trump/"
-    out = {"url": url}
-    try:
-        html = _fetch(url)
-        out["len"] = len(html)
-        out["dload"] = "dload" in html
-        m = re.search(r"/dload/[A-Za-z0-9]+/\d+/\d+-\d+p", html)
-        out["match"] = m.group(0) if m else ""
-    except Exception as exc:  # noqa: BLE001
-        out["error"] = repr(exc)[:200]
+    out = {}
+    for label, url in (
+        ("page", "https://www.eporner.com/video-pA0EYzxG4oq/teanna-trump/"),
+        ("embed", "https://www.eporner.com/embed/pA0EYzxG4oq/"),
+    ):
+        item = {"url": url}
+        try:
+            html = _fetch(url)
+            item["len"] = len(html)
+            item["dload"] = "dload" in html
+            m = re.search(r"/dload/[A-Za-z0-9]+/\d+/\d+-\d+p", html)
+            item["match"] = m.group(0) if m else ""
+        except Exception as exc:  # noqa: BLE001
+            item["error"] = repr(exc)[:160]
+        out[label] = item
     return out
 
 

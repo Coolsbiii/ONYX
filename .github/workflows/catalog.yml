@@ -34,7 +34,7 @@ jobs:
       - name: Crawl + merge
         run: python3 tools/run_all.py
       - name: Verify sample
-        run: python3 tools/verify.py --sample 20
+        run: python3 tools/verify.py --sample 40
       - name: Host diagnostics
         run: python3 tools/diag.py
       - name: Commit data

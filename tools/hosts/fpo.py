@@ -6,7 +6,7 @@ from hosts import listing
 
 SITE = "https://www.fpo.xxx"
 VIDEO_RE = re.compile(r'href="(?:https?://(?:www\.)?fpo\.xxx)?(/video/(\d+)/[^"]+)"')
-MAX_PAGES_LONGEST = 2
+MAX_PAGES_LONGEST = 3
 MAX_PAGES_PLAIN = 1
 
 

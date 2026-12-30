@@ -515,7 +515,7 @@ async function probeScene(res, scene) {
       const bytes = m ? Number(m[1]) : Number(r.headers.get('content-length') || 0);
       const status = r.status;
       if (r.body) r.body.cancel().catch(() => {});
-      last = { status, mime: type, bytes, src: source.src };
+      last = { status, mime: type, bytes, src: source.src, url: url.slice(0, 180) };
       if (r.ok && type.toLowerCase().startsWith('video/')) {
         return json(res, 200, { ok: true, slug: scene.slug, src: source.src, status, mime: type, bytes });
       }

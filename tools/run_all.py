@@ -126,8 +126,7 @@ def merge(existing, fresh, now):
                     found.setdefault("sources", []).append(source)
                     have.add(key)
                     grew = True
-            if grew:
-                found["sources"] = sort_sources(found["sources"])
+            found["sources"] = sort_sources(found.get("sources") or [])
             if not found.get("thumb") and scene.get("thumb"):
                 found["thumb"] = scene["thumb"]
             if len(scene.get("performers") or []) > len(found.get("performers") or []):

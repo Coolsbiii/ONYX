@@ -47,8 +47,15 @@ jobs:
             exit 0
           fi
           git commit -m "chore(data): refresh ONYX catalogue"
-          git pull --rebase origin main
-          git push
+          # Two runs can overlap; the single-line JSON files always conflict, but
+          # this run's fresh data is the truth — merge keeping ours, then push.
+          for i in 1 2 3; do
+            git -c pull.rebase=false pull -X ours origin main >/dev/null 2>&1 || true
+            if git push; then exit 0; fi
+            sleep 3
+          done
+          echo "could not push data"
+          exit 1
       - name: Data assertions
         run: python3 tools/check_data.py
       - name: Server smoke

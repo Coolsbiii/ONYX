@@ -733,6 +733,35 @@ function sitemapXml(req) {
     + `${urls.join('\n')}\n</urlset>\n`;
 }
 
+async function handleDiagPage(res, urlObj) {
+  // Debug helper: show the player-markup snippets of a host page (whitelisted hosts only).
+  const target = str(urlObj.searchParams.get('u') || '', 300);
+  let parsed;
+  try {
+    parsed = new URL(target);
+  } catch {
+    return json(res, 400, { error: 'bad url' });
+  }
+  if (parsed.protocol !== 'https:' || !/(^|\.)(porntrex\.com|fpo\.xxx|eporner\.com)$/i.test(parsed.hostname)) {
+    return json(res, 400, { error: 'host not allowed' });
+  }
+  let html = '';
+  try {
+    html = await fetchText(parsed.href, `https://${parsed.hostname}/`, 6000);
+  } catch (err) {
+    return json(res, 200, { len: 0, error: err.message, snippets: [] });
+  }
+  const out = { len: html.length, snippets: [] };
+  const re = /(video_url|video_alt_url3|video_alt_url2|video_alt_url|preview_url|video_url_text|\.mp4|dload)/g;
+  let m;
+  let count = 0;
+  while ((m = re.exec(html)) && count < 14) {
+    out.snippets.push(html.slice(Math.max(0, m.index - 95), m.index + 95).replace(/\s+/g, ' '));
+    count += 1;
+  }
+  return json(res, 200, out);
+}
+
 /* -------------------------------- static -------------------------------- */
 
 const MIME = {
@@ -854,6 +883,8 @@ async function route(req, res) {
     const pick = catalogue.scenes[Math.floor(Math.random() * catalogue.scenes.length)];
     return json(res, 200, { slug: pick.slug });
   }
+
+  if (pathname === '/api/diag/page') return handleDiagPage(res, urlObj);
 
   if (pathname === '/api/diag') {
     const verified = catalogue.scenes.filter((s) => s.verified && s.verified.status >= 200 && s.verified.status < 300).length;

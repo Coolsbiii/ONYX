@@ -17,7 +17,7 @@ module.exports = {
   PROBE_TIMEOUT_MS: 4000,
   PROBE_BUDGET_MS: 14000,
   RESOLVE_TTL_MS: 10 * 60 * 1000, // host player URLs expire/sign; re-resolve after this
-  MAX_UPSTREAM_BYTES: 256 * 1024, // watch pages are ~100-250 KB; cap beats a hang
+  MAX_UPSTREAM_BYTES: 512 * 1024, // watch pages ~100-400 KB; cap beats a hang
   MAX_REDIRECTS: 4,
   MAX_CONCURRENT_STREAMS: 8, // 512 MiB container: 8 pipes keeps RAM bounded
   MAX_WAITERS: 24,

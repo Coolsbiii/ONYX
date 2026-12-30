@@ -15,7 +15,7 @@ SOURCES = {
     "fpo": {"referer": "https://www.fpo.xxx/", "kind": "kvs"},
 }
 
-KVS_NAMES = ("video_alt_url3", "video_alt_url2", "video_alt_url", "video_url")
+KVS_NAMES = ("video_url", "video_alt_url", "video_alt_url2", "video_alt_url3")
 EP_DLOAD_RE = re.compile(
     r"(?:https?://(?:www\.)?eporner\.com)?(/dload/[A-Za-z0-9]+/\d+/\d+-\d+p)(-av1)?\.mp4"
 )
@@ -60,16 +60,22 @@ def _extract(html, kind):
 
 def _extract_kvs(html):
     text = (html or "").replace("\\/", "/")
-    for name in KVS_NAMES:
+    looks = re.compile(r"\.(?:mp4|m3u8|webm)(?:[?#]|$)|/get_file/", re.I)
+    fallback = None
+    for name in ("video_url", "video_alt_url", "video_alt_url2", "video_alt_url3"):
         m = re.search(name + r"\s*:\s*'([^']+)'", text)
         if not m:
             continue
         url = m.group(1)
         if url.startswith("//"):
             url = "https:" + url
-        if url.startswith("http"):
+        if not url.startswith("http"):
+            continue
+        if looks.search(url):
             return url
-    return None
+        if fallback is None:
+            fallback = url
+    return fallback
 
 
 def _extract_ep(html):

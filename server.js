@@ -355,6 +355,9 @@ function absolutise(u) {
 }
 
 // KVS tubes (porntrex, fpo.xxx) expose the progressive mp4 in flashvars.
+// The alt_url fields on porntrex now hold *redirect pages* (they bounce to the
+// watch page), so prefer a value that looks like media and fall back to the
+// first URL at all — the page-URL value only ever yields HTML.
 function extractKvsVideo(html) {
   const text = String(html || '').replace(/\\\//g, '/');
   const grab = (name) => {
@@ -362,11 +365,15 @@ function extractKvsVideo(html) {
     const m = text.match(re);
     return m ? absolutise(m[1]) : null;
   };
-  for (const name of ['video_alt_url3', 'video_alt_url2', 'video_alt_url', 'video_url']) {
+  const looksMedia = (u) => /\.(?:mp4|m3u8|webm)(?:[?#]|$)/i.test(u) || /\/get_file\//i.test(u);
+  let fallback = null;
+  for (const name of ['video_url', 'video_alt_url', 'video_alt_url2', 'video_alt_url3']) {
     const u = grab(name);
-    if (u && isVideoUrl(u)) return u;
+    if (!u || !isVideoUrl(u)) continue;
+    if (looksMedia(u)) return u;
+    if (!fallback) fallback = u;
   }
-  return null;
+  return fallback;
 }
 
 // Eporner watch pages carry /dload/<vid>/<quality>/<fid>-<quality>p.mp4 links.

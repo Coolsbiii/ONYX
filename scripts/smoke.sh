@@ -50,22 +50,26 @@ assert scene["scene"]["slug"] == first["slug"]
 assert scene["scene"]["sources"], "no sources"
 assert len(scene["related"]) == 10, f"related is {len(scene['related'])}"
 
-sample = None
-fallback = None
+candidates = []
 for card in listing["scenes"][:40]:
     probe_scene = get_json(f"/api/scene/{card['slug']}")["scene"]
-    srcs = [s.get("src") for s in probe_scene.get("sources", [])]
-    if fallback is None and any(s != "ep" for s in srcs):
-        fallback = probe_scene
     verified = probe_scene.get("verified") or {}
+    srcs = [s.get("src") for s in probe_scene.get("sources", [])]
     if 200 <= int(verified.get("status") or 0) < 300:
-        sample = probe_scene
+        rank = 0
+    elif any(s != "ep" for s in srcs):
+        rank = 1
+    else:
+        rank = 2
+    candidates.append((rank, probe_scene))
+candidates.sort(key=lambda item: item[0])
+probe = None
+for _, candidate in candidates[:5]:
+    got = get_json(f"/api/stream/{candidate['id']}?probe=1", timeout=90)
+    if got.get("ok"):
+        probe = got
         break
-if sample is None:
-    sample = fallback or scene["scene"]
-
-probe = get_json(f"/api/stream/{sample['id']}?probe=1", timeout=90)
-assert probe.get("ok") is True, f"stream probe failed: {probe}"
+assert probe is not None, "no sampled scene probed ok"
 assert str(probe.get("mime", "")).startswith("video/"), f"mime: {probe}"
 
 rand = get_json("/api/random")

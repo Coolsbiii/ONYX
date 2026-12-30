@@ -523,7 +523,9 @@ async function probeScene(res, scene) {
       console.error(`[probe] ${scene.slug} (${source.src}): ${err.message}`);
     }
   }
-  return json(res, 502, { ok: false, slug: scene.slug, error: 'no source answered with video', last });
+  // Always 200: a probe is a diagnostic answer, and the preview edge replaces
+  // 5xx responses with its own error page, hiding the JSON from callers.
+  return json(res, 200, { ok: false, slug: scene.slug, error: 'no source answered with video', last });
 }
 
 async function handleStream(req, res, scene, urlObj) {
